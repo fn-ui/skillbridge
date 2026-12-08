@@ -1,34 +1,83 @@
+
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { supabase } from "@/lib/supabase/client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+
 import {
   LayoutDashboard,
   BriefcaseBusiness,
   FolderKanban,
   FileText,
   UserRound,
+  Bell,
   Settings,
   LogOut,
   Menu,
   X,
   Users,
+  Building2,
+  ChartNoAxesCombined,
 } from "lucide-react";
 
 import { useAuth } from "@/contexts/AuthContext";
 import { signOut } from "@/lib/supabase/auth";
 
-export default function DashboardLayout({
-  children,
-  role,
-}) {
+export default function DashboardLayout({ children, role }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { profile } = useAuth();
 
+  const { profile, user } = useAuth();
+
+  const [unreadCount, setUnreadCount] = useState(0);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
+  // Student notification count
+  useEffect(() => {
+    if (role !== "student" || !user?.id) {
+      setUnreadCount(0);
+      return;
+    }
+
+    let active = true;
+
+    async function fetchUnreadCount() {
+      const { count, error } = await supabase
+        .from("notifications")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", user.id)
+        .eq("is_read", false);
+
+      if (!error && active) {
+        setUnreadCount(count || 0);
+      }
+    }
+
+    fetchUnreadCount();
+
+    const channel = supabase
+      .channel(`sidebar-notifications-${user.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "notifications",
+          filter: `user_id=eq.${user.id}`,
+        },
+        fetchUnreadCount
+      )
+      .subscribe();
+
+    return () => {
+      active = false;
+      supabase.removeChannel(channel);
+    };
+  }, [role, user?.id]);
+
+  // Student navigation
   const studentLinks = [
     {
       label: "Dashboard",
@@ -51,12 +100,24 @@ export default function DashboardLayout({
       icon: FileText,
     },
     {
+      label: "Notifications",
+      href: "/student/notifications",
+      icon: Bell,
+      badge: true,
+    },
+    {
       label: "My Profile",
       href: "/student/profile",
       icon: UserRound,
     },
+    {
+      label: "Settings",
+      href: "/student/settings",
+      icon: Settings,
+    },
   ];
 
+  // Employer navigation
   const employerLinks = [
     {
       label: "Dashboard",
@@ -74,13 +135,67 @@ export default function DashboardLayout({
       icon: Users,
     },
     {
+      label: "Notifications",
+      href: "/employer/notifications",
+      icon: Bell,
+    },
+    {
       label: "Company Profile",
       href: "/employer/company-profile",
       icon: UserRound,
     },
+    {
+      label: "Settings",
+      href: "/employer/settings",
+      icon: Settings,
+    },
   ];
 
-  const links = role === "student" ? studentLinks : employerLinks;
+  // Administrator navigation
+  const adminLinks = [
+    {
+      label: "Dashboard",
+      href: "/admin/dashboard",
+      icon: LayoutDashboard,
+    },
+    {
+      label: "User Management",
+      href: "/admin/users",
+      icon: Users,
+    },
+    {
+      label: "Opportunity Management",
+      href: "/admin/opportunities",
+      icon: BriefcaseBusiness,
+    },
+    {
+        label: "Applications",
+        href: "/admin/applications",
+        icon: FileText,
+      },
+    {
+      label: "Companies",
+      href: "/admin/companies",
+      icon: Building2,
+    },
+    {
+      label: "Platform Analytics",
+      href: "/admin/analytics",
+      icon: ChartNoAxesCombined,
+    },
+    {
+      label: "Settings",
+      href: "/admin/settings",
+      icon: Settings,
+    },
+  ];
+
+  const links =
+    role === "student"
+      ? studentLinks
+      : role === "admin"
+      ? adminLinks
+      : employerLinks;
 
   async function handleLogout() {
     const { error } = await signOut();
@@ -95,6 +210,7 @@ export default function DashboardLayout({
 
   return (
     <div className="min-h-screen bg-[#080b12] text-white">
+
       {/* Mobile top bar */}
       <header className="flex items-center justify-between border-b border-white/10 bg-[#0d121c] px-5 py-4 lg:hidden">
         <Link
@@ -120,6 +236,8 @@ export default function DashboardLayout({
         }`}
       >
         <div className="flex h-full flex-col px-5 py-6">
+
+          {/* Logo */}
           <Link
             href="/"
             className="mb-10 text-2xl font-bold tracking-wide text-[#f5c451]"
@@ -127,6 +245,7 @@ export default function DashboardLayout({
             SkillBridge
           </Link>
 
+          {/* User information */}
           <div className="mb-8 rounded-2xl border border-white/10 bg-[#111722] p-4">
             <p className="text-xs uppercase tracking-widest text-gray-500">
               Signed in as
@@ -141,10 +260,26 @@ export default function DashboardLayout({
             </p>
           </div>
 
+          {/* Navigation heading */}
+          <p className="mb-3 px-4 text-[10px] font-semibold uppercase tracking-[0.18em] text-gray-500">
+            {role === "admin"
+              ? "Administration"
+              : role === "employer"
+              ? "Employer Workspace"
+              : "Student Workspace"}
+          </p>
+
+          {/* Navigation links */}
           <nav className="space-y-2">
             {links.map((link) => {
               const Icon = link.icon;
-              const active = pathname === link.href;
+
+              const active =
+                pathname === link.href ||
+                (link.href !== "/admin/dashboard" &&
+                  link.href !== "/student/dashboard" &&
+                  link.href !== "/employer/dashboard" &&
+                  pathname.startsWith(`${link.href}/`));
 
               return (
                 <Link
@@ -158,20 +293,22 @@ export default function DashboardLayout({
                   }`}
                 >
                   <Icon size={18} />
-                  {link.label}
+
+                  <span className="flex-1">{link.label}</span>
+
+                  {link.badge && unreadCount > 0 && (
+                    <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#f5c451] px-1.5 text-[10px] font-bold text-[#080b12]">
+                      {unreadCount > 99 ? "99+" : unreadCount}
+                    </span>
+                  )}
                 </Link>
               );
             })}
           </nav>
 
+          {/* Bottom navigation */}
           <div className="mt-auto space-y-2">
-            <Link
-              href="/settings"
-              className="flex items-center gap-3 rounded-xl px-4 py-3 text-sm text-gray-300 hover:bg-white/5 hover:text-white"
-            >
-              <Settings size={18} />
-              Settings
-            </Link>
+           
 
             <button
               onClick={handleLogout}

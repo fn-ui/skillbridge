@@ -231,10 +231,15 @@ export default function StudentOpportunitiesPage() {
     };
   }, [user?.id]);
 
-  const appliedOpportunityIds = useMemo(
-    () => new Set(applications.map((item) => item.opportunity_id)),
-    [applications]
-  );
+  const applicationByOpportunity = useMemo(() => {
+  const map = new Map();
+
+  applications.forEach((application) => {
+    map.set(application.opportunity_id, application);
+  });
+
+  return map;
+}, [applications]);
 
 const filteredOpportunities = useMemo(() => {
   const term = search.trim().toLowerCase();
@@ -285,10 +290,19 @@ const filteredOpportunities = useMemo(() => {
   async function applyToOpportunity(opportunity) {
     if (!user?.id) return;
 
-    if (appliedOpportunityIds.has(opportunity.id)) {
-      setErrorMessage("You have already applied for this opportunity.");
-      return;
-    }
+   if (applicationByOpportunity.has(opportunity.id)) {
+        const existingApplication = applicationByOpportunity.get(
+          opportunity.id
+        );
+
+        setErrorMessage(
+          existingApplication.status === "withdrawn"
+            ? "You previously withdrew this application. Your application history has been preserved."
+            : "You have already applied for this opportunity."
+        );
+
+        return;
+      }
 
     if (isExpired(opportunity.deadline)) {
       setErrorMessage("The deadline for this opportunity has passed.");
@@ -511,9 +525,13 @@ const filteredOpportunities = useMemo(() => {
             ) : (
               <div className="grid gap-5 lg:grid-cols-2">
                 {filteredOpportunities.map((opportunity) => {
-                  const applied = appliedOpportunityIds.has(
-                    opportunity.id
-                  );
+                 const existingApplication = applicationByOpportunity.get(
+                      opportunity.id
+                    );
+
+                    const applicationStatus = existingApplication?.status;
+
+                    const hasApplication = Boolean(existingApplication);
 
                   return (
                     <article
@@ -698,28 +716,35 @@ const filteredOpportunities = useMemo(() => {
                           View details
                         </button>
 
-                        <button
-                          type="button"
-                          disabled={applied || applyingId === opportunity.id}
-                          onClick={() =>
-                            applyToOpportunity(opportunity)
-                          }
-                          className="inline-flex items-center gap-2 rounded-xl bg-[#f5c451] px-4 py-2.5 text-sm font-semibold text-[#080b12] transition hover:bg-[#ffda78] disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          {applied ? (
-                            <>
-                              <CheckCircle2 size={16} />
-                              Applied
-                            </>
-                          ) : applyingId === opportunity.id ? (
-                            "Submitting..."
-                          ) : (
-                            <>
-                              Apply now
-                              <ArrowUpRight size={16} />
-                            </>
-                          )}
-                        </button>
+                                          <button
+                    type="button"
+                    disabled={hasApplication || applyingId === opportunity.id}
+                    onClick={() => applyToOpportunity(opportunity)}
+                    className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-70 ${
+                      applicationStatus === "withdrawn"
+                        ? "border border-red-500/30 bg-red-500/10 text-red-300"
+                        : "bg-[#f5c451] text-[#080b12] hover:bg-[#ffda78]"
+                    }`}
+                  >
+                    {applicationStatus === "withdrawn" ? (
+                      "Withdrawn"
+                    ) : hasApplication ? (
+                      <>
+                        <CheckCircle2 size={16} />
+                        {applicationStatus
+                          ? applicationStatus.charAt(0).toUpperCase() +
+                            applicationStatus.slice(1)
+                          : "Applied"}
+                      </>
+                    ) : applyingId === opportunity.id ? (
+                      "Submitting..."
+                    ) : (
+                      <>
+                        Apply now
+                        <ArrowUpRight size={16} />
+                      </>
+                    )}
+                  </button>
                       </div>
                     </article>
                   );
@@ -882,7 +907,7 @@ const filteredOpportunities = useMemo(() => {
                 <button
                   type="button"
                   disabled={
-                    appliedOpportunityIds.has(selectedOpportunity.id) ||
+                    applicationByOpportunity.has(selectedOpportunity.id) ||
                     applyingId === selectedOpportunity.id
                   }
                   onClick={() =>
@@ -890,11 +915,14 @@ const filteredOpportunities = useMemo(() => {
                   }
                   className="rounded-xl bg-[#f5c451] px-5 py-3 text-sm font-semibold text-[#080b12] hover:bg-[#ffda78] disabled:opacity-50"
                 >
-                  {appliedOpportunityIds.has(selectedOpportunity.id)
-                    ? "Already applied"
-                    : applyingId === selectedOpportunity.id
-                      ? "Submitting..."
-                      : "Submit application"}
+                  {applicationByOpportunity.get(selectedOpportunity.id)?.status ===
+                  "withdrawn"
+                    ? "Application withdrawn"
+                    : applicationByOpportunity.has(selectedOpportunity.id)
+                      ? "Already applied"
+                      : applyingId === selectedOpportunity.id
+                        ? "Submitting..."
+                        : "Submit application"}
                 </button>
               </div>
             </section>

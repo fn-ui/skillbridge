@@ -69,6 +69,8 @@ export default function EmployerOpportunitiesPage() {
 
   const [company, setCompany] = useState(null);
   const [companyForm, setCompanyForm] = useState(emptyCompany);
+  const [requireApproval, setRequireApproval] = useState(false);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [skills, setSkills] = useState([]);
   const [opportunities, setOpportunities] = useState([]);
   const [requiredSkillIds, setRequiredSkillIds] = useState([]);
@@ -94,7 +96,8 @@ export default function EmployerOpportunitiesPage() {
       setLoading(true);
       setErrorMessage("");
 
-      const [companyResult, skillsResult] = await Promise.all([
+    const [companyResult, skillsResult, settingsResult] =
+      await Promise.all([
         supabase
           .from("companies")
           .select("id, employer_id, name, description, website, logo_url")
@@ -105,19 +108,32 @@ export default function EmployerOpportunitiesPage() {
           .from("skills")
           .select("id, name, category")
           .order("name"),
+
+       supabase.rpc("get_opportunity_approval_required"),
       ]);
 
       if (!active) return;
 
-      if (companyResult.error || skillsResult.error) {
-        setErrorMessage(
-          companyResult.error?.message ||
-            skillsResult.error?.message
-        );
-        setLoading(false);
-        return;
-      }
+        if (companyResult.error || skillsResult.error) {
+      setErrorMessage(
+        companyResult.error?.message ||
+          skillsResult.error?.message
+      );
+      setLoading(false);
+      return;
+    }
 
+    if (settingsResult.error) {
+      setRequireApproval(true);
+      setSettingsLoaded(false);
+
+      setErrorMessage(
+        "Could not verify the platform approval setting. Please refresh the page or contact the administrator."
+      );
+    } else {
+      setRequireApproval(settingsResult.data === true);
+      setSettingsLoaded(true);
+    }
       const savedCompany = companyResult.data;
 
       setCompany(savedCompany);
@@ -263,13 +279,24 @@ export default function EmployerOpportunitiesPage() {
   }
 
   function openNewOpportunity() {
-    setForm(emptyOpportunity);
-    setRequiredSkillIds([]);
-    setEditingId(null);
-    setShowOpportunityForm(true);
-    setErrorMessage("");
-    setSuccessMessage("");
+  if (!settingsLoaded) {
+    setErrorMessage(
+      "Platform settings are still loading. Please try again in a moment."
+    );
+    return;
   }
+
+  setForm({
+    ...emptyOpportunity,
+    status: requireApproval ? "draft" : "published",
+  });
+
+  setRequiredSkillIds([]);
+  setEditingId(null);
+  setShowOpportunityForm(true);
+  setErrorMessage("");
+  setSuccessMessage("");
+}
 
   function openEditOpportunity(opportunity) {
     setForm({
@@ -306,7 +333,12 @@ export default function EmployerOpportunitiesPage() {
 
   async function saveOpportunity(event) {
     event.preventDefault();
-
+    if (!settingsLoaded) {
+      setErrorMessage(
+        "Platform settings have not loaded. Please refresh the page and try again."
+      );
+      return;
+    }
     if (!user?.id || !company?.id) {
       setErrorMessage("Save your company profile before posting.");
       return;
@@ -332,6 +364,10 @@ export default function EmployerOpportunitiesPage() {
 
     setSavingOpportunity(true);
 
+    const finalStatus = requireApproval
+      ? "draft"
+      : form.status;
+
     const payload = {
       company_id: company.id,
       title: form.title.trim(),
@@ -340,9 +376,8 @@ export default function EmployerOpportunitiesPage() {
       opportunity_type: form.opportunity_type,
       deadline: form.deadline || null,
       application_url: form.application_url.trim() || null,
-      status: form.status,
+      status: finalStatus,
     };
-
     let result;
 
     if (editingId !== null) {
@@ -421,11 +456,13 @@ export default function EmployerOpportunitiesPage() {
         savedWithSkills,
         ...current,
       ]);
-      setSuccessMessage(
-        form.status === "published"
+     setSuccessMessage(
+      requireApproval
+        ? "Opportunity submitted successfully. It is saved as a draft and requires administrator approval before students can see it."
+        : finalStatus === "published"
           ? "Opportunity published successfully."
           : "Opportunity saved as a draft."
-      );
+    );
     }
 
     closeOpportunityForm();
@@ -850,13 +887,26 @@ export default function EmployerOpportunitiesPage() {
                     </div>
 
                     <div>
-                      <label
-                        htmlFor="opportunity-status"
-                        className="mb-2 block text-sm text-gray-300"
-                      >
-                        Listing status
-                      </label>
+                    <label
+                      htmlFor="opportunity-status"
+                      className="mb-2 block text-sm text-gray-300"
+                    >
+                      Listing status
+                    </label>
 
+                    {requireApproval ? (
+                      <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 p-4">
+                        <p className="text-sm font-medium text-amber-300">
+                          Administrator approval required
+                        </p>
+
+                        <p className="mt-1 text-xs leading-5 text-gray-400">
+                          Your opportunity will be saved as a draft. An
+                          administrator must approve and publish it before
+                          students can view it.
+                        </p>
+                      </div>
+                    ) : (
                       <select
                         id="opportunity-status"
                         name="status"
@@ -865,11 +915,10 @@ export default function EmployerOpportunitiesPage() {
                         className={inputClass}
                       >
                         <option value="draft">Save as draft</option>
-                        <option value="published">
-                          Publish to students
-                        </option>
+                        <option value="published">Publish to students</option>
                       </select>
-                    </div>
+                    )}
+                  </div>
 
                     <div className="flex flex-col-reverse gap-3 border-t border-white/10 pt-5 sm:flex-row sm:justify-end">
                       <button
@@ -886,8 +935,10 @@ export default function EmployerOpportunitiesPage() {
                         className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#f5c451] px-5 py-3 text-sm font-semibold text-[#080b12] disabled:opacity-50"
                       >
                         <Save size={16} />
-                        {savingOpportunity
-                          ? "Saving..."
+                       {savingOpportunity
+                        ? "Saving..."
+                        : requireApproval
+                          ? "Submit for approval"
                           : form.status === "published"
                             ? "Publish opportunity"
                             : "Save draft"}
