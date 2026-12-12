@@ -34,48 +34,50 @@ export default function DashboardLayout({ children, role }) {
   const [unreadCount, setUnreadCount] = useState(0);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  // Student notification count
-  useEffect(() => {
-    if (role !== "student" || !user?.id) {
-      setUnreadCount(0);
-      return;
-    }
-
-    let active = true;
-
-    async function fetchUnreadCount() {
-      const { count, error } = await supabase
-        .from("notifications")
-        .select("id", { count: "exact", head: true })
-        .eq("user_id", user.id)
-        .eq("is_read", false);
-
-      if (!error && active) {
-        setUnreadCount(count || 0);
+ 
+    // Student and administrator notification counts
+    useEffect(() => {
+      if (!["student", "admin"].includes(role) || !user?.id) {
+        setUnreadCount(0);
+        return;
       }
-    }
 
-    fetchUnreadCount();
+      let active = true;
 
-    const channel = supabase
-      .channel(`sidebar-notifications-${user.id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "notifications",
-          filter: `user_id=eq.${user.id}`,
-        },
-        fetchUnreadCount
-      )
-      .subscribe();
+      async function fetchUnreadCount() {
+        const { count, error } = await supabase
+          .from("notifications")
+          .select("id", { count: "exact", head: true })
+          .eq("user_id", user.id)
+          .eq("is_read", false);
 
-    return () => {
-      active = false;
-      supabase.removeChannel(channel);
-    };
-  }, [role, user?.id]);
+        if (!error && active) {
+          setUnreadCount(count || 0);
+        }
+      }
+
+      fetchUnreadCount();
+
+      const channel = supabase
+        .channel(`sidebar-notifications-${role}-${user.id}`)
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "notifications",
+            filter: `user_id=eq.${user.id}`,
+          },
+          fetchUnreadCount
+        )
+        .subscribe();
+
+      return () => {
+        active = false;
+        supabase.removeChannel(channel);
+      };
+    }, [role, user?.id]);
+
 
   // Student navigation
   const studentLinks = [
@@ -177,6 +179,12 @@ export default function DashboardLayout({ children, role }) {
       label: "Companies",
       href: "/admin/companies",
       icon: Building2,
+    },
+    {
+      label: "Notifications",
+      href: "/admin/notifications",
+      icon: Bell,
+      badge: true,
     },
     {
       label: "Platform Analytics",

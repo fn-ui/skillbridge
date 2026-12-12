@@ -56,6 +56,13 @@ export default function SignupPage() {
         setError(error.message);
         return;
       }
+      // Check whether this email already belongs to an account
+        if (data.user && data.user.identities?.length === 0) {
+          setError(
+            "An account with this email already exists. Please log in instead."
+          );
+          return;
+        }
 
       if (data.session) {
         router.push("/dashboard");
